@@ -1,0 +1,87 @@
+services:
+  mongo:
+    image: mongo:6
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - socialecho-net
+
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    environment:
+      PORT: 4000
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:3000}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/db_socialecho}
+      SECRET: ${SECRET:-socialecho_jwt_secret_change_me}
+      REFRESH_SECRET: ${REFRESH_SECRET:-socialecho_refresh_secret_change_me}
+      CRYPTO_KEY: ${CRYPTO_KEY:-socialecho_crypto_key_change_me}
+      EMAIL: ${EMAIL:-}
+      PASSWORD: ${PASSWORD:-}
+      EMAIL_SERVICE: ${EMAIL_SERVICE:-}
+      PERSPECTIVE_API_KEY: ${PERSPECTIVE_API_KEY:-}
+      TEXTRAZOR_API_KEY: ${TEXTRAZOR_API_KEY:-}
+      INTERFACE_API_KEY: ${INTERFACE_API_KEY:-}
+      PERSPECTIVE_API_DISCOVERY_URL: ${PERSPECTIVE_API_DISCOVERY_URL:-https://commentanalyzer.googleapis.com/$$discovery/rest?version=v1alpha1}
+      TEXTRAZOR_API_URL: ${TEXTRAZOR_API_URL:-https://api.textrazor.com/}
+      INTERFACE_API_URL: ${INTERFACE_API_URL:-https://api-inference.huggingface.co/models/facebook/bart-large-mnli}
+      CLASSIFIER_API_URL: ${CLASSIFIER_API_URL:-http://classifier:5000/classify}
+    volumes:
+      - backend_assets:/app/assets
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/server-status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - socialecho-net
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:4000}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - socialecho-net
+
+  classifier:
+    profiles:
+      - classifier
+    build:
+      context: ./classifier_server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${CLASSIFIER_PORT:-5000}:5000"
+    networks:
+      - socialecho-net
+
+volumes:
+  mongo_data:
+  backend_assets:
+
+networks:
+  socialecho-net:
+    driver: bridge
